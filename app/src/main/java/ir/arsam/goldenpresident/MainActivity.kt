@@ -62,8 +62,16 @@ class MainActivity : AppCompatActivity() {
     private var adsInitialized = false
 
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val consumables = setOf("gp_capital_50k", "gp_capital_180k", "gp_capital_400k")
-    private val nonConsumables = setOf("gp_no_ads", "gp_premium")
+    // Registered v134 Myket SKUs plus compatibility with the earlier v141 catalog.
+    // Gold packs and the 30-day VIP pass are consumable; visual bundles are permanent.
+    private val consumables = setOf(
+        "gold_500", "gold_1200", "gold_3000", "gold_7000", "vip_monthly",
+        "gp_capital_50k", "gp_capital_180k", "gp_capital_400k"
+    )
+    private val nonConsumables = setOf(
+        "industrial_pack", "economic_pack", "infrastructure_pack", "research_pack", "presidential_pack",
+        "gp_no_ads", "gp_premium"
+    )
     private val allProducts = ArrayList<String>().apply {
         addAll(consumables)
         addAll(nonConsumables)
@@ -167,7 +175,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         inventoryQueryInProgress = true
-        helper.queryInventoryAsync(true, ArrayList(allProducts),
+        // The store displays catalog prices locally; restore only needs owned purchases.
+        // Skipping getSkuDetails avoids an unnecessary Myket API request during startup/restore.
+        helper.queryInventoryAsync(false, arrayListOf<String>(),
             object : IabHelper.QueryInventoryFinishedListener {
                 override fun onQueryInventoryFinished(result: IabResult, inventory: Inventory) {
                     inventoryQueryInProgress = false
@@ -175,6 +185,7 @@ class MainActivity : AppCompatActivity() {
 
                     if (result.isFailure || inventory == null) {
                         billingError = result.message
+                        Log.e(TAG, "Myket inventory query failed (response=${result.response}): ${result.message}")
                         if (notifyFailure) {
                             callJs("window.onMyketPurchaseFailed(" + quote(result.message) + ")")
                         }
@@ -226,6 +237,7 @@ class MainActivity : AppCompatActivity() {
             activePurchaseSku = null
 
             if (result.isFailure || purchase == null) {
+                Log.e(TAG, "Myket purchase failed for SKU=${requestedSku} response=${result.response}: ${result.message}")
                 if (!requestedSku.isNullOrBlank()) {
                     billingPrefs.edit().remove(payloadKey(requestedSku)).apply()
                 }
