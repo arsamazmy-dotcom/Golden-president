@@ -622,17 +622,17 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun acknowledgeDelivery(token: String) {
             if (token.isBlank() || token.length > 4096) return
-            runOnUiThread { acknowledgeDelivery(token) }
+            runOnUiThread { this@MainActivity.acknowledgeDelivery(token) }
         }
 
         @JavascriptInterface
         fun showRewarded() {
-            runOnUiThread { showRewarded() }
+            runOnUiThread { this@MainActivity.showRewarded() }
         }
 
         @JavascriptInterface
         fun showInterstitial() {
-            runOnUiThread { showInterstitial() }
+            runOnUiThread { this@MainActivity.showInterstitial() }
         }
     }
 
