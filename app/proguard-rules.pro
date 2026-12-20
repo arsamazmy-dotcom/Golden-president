@@ -1,0 +1,2 @@
+-keep class ir.myket.billingclient.** { *; }
+-keepclassmembers class * { @android.webkit.JavascriptInterface <methods>; }

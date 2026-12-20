@@ -1,0 +1,36 @@
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+}
+
+android {
+    namespace 'ir.arsam.goldenpresident'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'com.golden.goldenpresident'
+        minSdk 23
+        targetSdk 34
+        versionCode 141
+        versionName '1.4.1'
+        def marketApplicationId = 'ir.mservices.market'
+        def marketBindAddress = 'ir.mservices.market.InAppBillingService.BIND'
+        manifestPlaceholders = [marketApplicationId: marketApplicationId, marketBindAddress: marketBindAddress, marketPermission: "${marketApplicationId}.BILLING"]
+        buildConfigField 'String', 'MYKET_PUBLIC_KEY', '"MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQC662A8ZLlrYWFM7UkJnyVFytwPsvBfAW5HZif83jtLi4MwltHYVMEfYSSN01JbSXrA1nz/DP8jy7QQzk46qxvOnD73dxb1WRkr0Xs3IqU+9Ii2W+9hgqqdTsF/kBNrvh6fQlLsuEM7/Mw4QPR5wyHme4WQ0756KhQVjxtM5VfndQIDAQAB"'
+        buildConfigField 'String', 'INTERSTITIAL_AD_UNIT_ID', '"demo-interstitial-yandex"'
+        buildConfigField 'String', 'REWARDED_AD_UNIT_ID', '"demo-rewarded-yandex"'
+    }
+    buildFeatures { buildConfig true }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    kotlinOptions { jvmTarget = '17' }
+    buildTypes {
+        debug { minifyEnabled false }
+        release { minifyEnabled false; proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro' }
+    }
+}
+dependencies {
+    implementation 'androidx.appcompat:appcompat:1.7.0'
+    implementation 'com.google.android.material:material:1.12.0'
+    implementation 'ir.myket:billing:2.2'
+    implementation 'com.yandex.android:mobileads:8.2.0'
+}

@@ -3301,18 +3301,86 @@ const STORE_PRODUCTS = [
 function rial(n){return Math.round(n).toLocaleString('fa-IR')+' ریال';}
 function getStoreProduct(id){return STORE_PRODUCTS.find(x=>x.id===id);}
 function isAdsRemoved(){return !!(state.game&&state.game.store&&state.game.store.owned&&state.game.store.owned.no_ads);}
-function applyStoreGrant(product){
-  const g=state.game; if(!g||!product) return;
+const MYKET_DELIVERY_QUEUE_KEY='gp_myket_pending_deliveries_v1';
+const MYKET_OWNED_PRODUCTS_KEY='gp_myket_owned_products_v1';
+function readMyketJsonArray(key){
+  try{const value=JSON.parse(localStorage.getItem(key)||'[]');return Array.isArray(value)?value:[];}catch(e){return [];}
+}
+function queueMyketDelivery(productId,purchaseToken,orderId){
+  try{
+    const queue=readMyketJsonArray(MYKET_DELIVERY_QUEUE_KEY);
+    if(!queue.some(x=>x&&x.token===purchaseToken)){
+      queue.push({id:productId,token:purchaseToken||'',orderId:orderId||'',at:Date.now()});
+      localStorage.setItem(MYKET_DELIVERY_QUEUE_KEY,JSON.stringify(queue));
+    }
+    return true;
+  }catch(e){return false;}
+}
+function queueMyketOwnedProduct(productId){
+  try{
+    const owned=readMyketJsonArray(MYKET_OWNED_PRODUCTS_KEY);
+    if(!owned.includes(productId)) owned.push(productId);
+    localStorage.setItem(MYKET_OWNED_PRODUCTS_KEY,JSON.stringify(owned));
+    return true;
+  }catch(e){return false;}
+}
+function acknowledgeNativeDelivery(token){
+  if(!token)return;
+  try{
+    if(window.MyketBridge&&typeof window.MyketBridge.acknowledgeDelivery==='function') window.MyketBridge.acknowledgeDelivery(token);
+  }catch(e){}
+}
+function applyStoreGrant(product,purchaseToken,orderId){
+  const g=state.game; if(!g||!product) return false;
   g.store=g.store||{owned:{no_ads:false,premium:false},purchases:[],rewardedAds:0};
   g.store.owned=g.store.owned||{no_ads:false,premium:false};
+  g.store.purchases=Array.isArray(g.store.purchases)?g.store.purchases:[];
+  g.store.processedPurchaseTokens=Array.isArray(g.store.processedPurchaseTokens)?g.store.processedPurchaseTokens:[];
+  if(purchaseToken&&g.store.processedPurchaseTokens.includes(purchaseToken)) return true;
+  const previousMoney=g.res.money||0;
+  const previousInfluence=g.res.influence||0;
+  const previousStore=JSON.parse(JSON.stringify(g.store));
   const grant=product.grant||{};
   if(grant.money) g.res.money=(g.res.money||0)+grant.money;
   if(grant.influence) g.res.influence=(g.res.influence||0)+grant.influence;
   if(product.noAds) g.store.owned.no_ads=true;
   if(product.premium){g.store.owned.premium=true;g.store.owned.no_ads=true;}
-  g.store.purchases.push({id:product.id,at:Date.now()});
+  if(purchaseToken) g.store.processedPurchaseTokens.push(purchaseToken);
+  g.store.purchases.push({id:product.id,at:Date.now(),orderId:orderId||'',purchaseToken:purchaseToken||''});
+  if(!saveGame()){
+    g.res.money=previousMoney;
+    g.res.influence=previousInfluence;
+    g.store=previousStore;
+    return false;
+  }
   addLog(`🛒 خرید «${product.title}» با موفقیت اعمال شد.`);
   saveGame();
+  return true;
+}
+function applyRestoredStoreOwnership(){
+  if(!state.game)return;
+  const owned=readMyketJsonArray(MYKET_OWNED_PRODUCTS_KEY);
+  if(!owned.length)return;
+  state.game.store=state.game.store||{owned:{no_ads:false,premium:false},purchases:[],rewardedAds:0};
+  state.game.store.owned=state.game.store.owned||{no_ads:false,premium:false};
+  let changed=false;
+  owned.forEach(id=>{
+    const p=getStoreProduct(id); if(!p)return;
+    if(p.noAds&&!state.game.store.owned.no_ads){state.game.store.owned.no_ads=true;changed=true;}
+    if(p.premium&&!state.game.store.owned.premium){state.game.store.owned.premium=true;state.game.store.owned.no_ads=true;changed=true;}
+  });
+  if(changed)saveGame();
+}
+function flushPendingStorePurchases(){
+  if(!state.game)return;
+  const queue=readMyketJsonArray(MYKET_DELIVERY_QUEUE_KEY);
+  if(!queue.length)return;
+  const remaining=[];
+  queue.forEach(entry=>{
+    const p=entry&&getStoreProduct(entry.id);
+    if(!p||!applyStoreGrant(p,entry.token,entry.orderId)) remaining.push(entry);
+  });
+  try{localStorage.setItem(MYKET_DELIVERY_QUEUE_KEY,JSON.stringify(remaining));}catch(e){}
 }
 function requestStorePurchase(id){
   const p=getStoreProduct(id); if(!p||!state.game||state.storeBusy) return;
@@ -3330,14 +3398,32 @@ function requestStorePurchase(id){
     }
   }catch(e){state.storeBusy=false;state.toast='خطا در شروع خرید';render();setTimeout(()=>{state.toast=null;render()},1800);}
 }
-window.onMyketPurchaseSuccess=function(productId){
-  const p=getStoreProduct(productId); state.storeBusy=false;
-  if(p) applyStoreGrant(p);
-  state.toast=p?`✅ ${p.title} فعال شد`:'✅ خرید موفق بود'; render();
-  setTimeout(()=>{state.toast=null;render()},1800);
+window.onMyketPurchaseSuccess=function(productId,purchaseToken,orderId){
+  const p=getStoreProduct(productId);
+  let saved=false;
+  if(p){
+    if(state.game) saved=applyStoreGrant(p,purchaseToken,orderId);
+    else saved=queueMyketDelivery(productId,purchaseToken,orderId);
+  }
+  if(saved&&purchaseToken) acknowledgeNativeDelivery(purchaseToken);
+  state.storeBusy=false;
+  state.toast=saved?(p?`✅ ${p.title} فعال شد`:'✅ خرید موفق بود'):'خرید تأیید شد اما ذخیره‌سازی امن انجام نشد؛ بازی را نبندید و دوباره تلاش کنید';
+  render();
+  setTimeout(()=>{state.toast=null;render()},2600);
 };
 window.onMyketPurchaseFailed=function(message){state.storeBusy=false;state.toast='خرید انجام نشد'+(message?` — ${message}`:'');render();setTimeout(()=>{state.toast=null;render()},2200);};
-window.onMyketPurchaseRestored=function(productId){const p=getStoreProduct(productId); if(!p||!state.game)return; state.game.store=state.game.store||{owned:{no_ads:false,premium:false},purchases:[],rewardedAds:0}; state.game.store.owned=state.game.store.owned||{no_ads:false,premium:false}; if(p.noAds||p.premium)state.game.store.owned.no_ads=true; if(p.premium)state.game.store.owned.premium=true; saveGame();render();};
+window.onMyketPurchaseRestored=function(productId){
+  const p=getStoreProduct(productId); if(!p)return;
+  if(!state.game){queueMyketOwnedProduct(productId);return;}
+  state.game.store=state.game.store||{owned:{no_ads:false,premium:false},purchases:[],rewardedAds:0};
+  state.game.store.owned=state.game.store.owned||{no_ads:false,premium:false};
+  if(p.noAds)state.game.store.owned.no_ads=true;
+  if(p.premium){state.game.store.owned.premium=true;state.game.store.owned.no_ads=true;}
+  saveGame();render();
+};
+window.onMyketBillingState=function(ready,message){
+  if(!ready&&message){state.toast='اتصال مایکت آماده نیست: '+message;render();}
+};
 function requestRestorePurchases(){
   try{ if(window.MyketBridge&&typeof window.MyketBridge.restore==='function'){window.MyketBridge.restore();return;} if(window.Android&&typeof window.Android.restore==='function'){window.Android.restore();return;} }catch(e){}
   state.toast='بازیابی خریدها به اتصال مایکت در WebView نیاز دارد';render();setTimeout(()=>{state.toast=null;render()},2200);
@@ -3395,6 +3481,7 @@ function renderStore(){
 
 // ================== RENDER ==================
 function render(){
+  if(state.game){applyRestoredStoreOwnership();flushPendingStorePurchases();}
   const app=document.getElementById('app');
   if(state.screen==='mainmenu') app.innerHTML = renderMainMenu();
   else if(state.screen==='newgame') app.innerHTML = renderNewGame();
